@@ -1,3 +1,4 @@
+
 const KEY = "mobile-zarza-repairs-v1";
 const $ = id => document.getElementById(id);
 
@@ -38,11 +39,9 @@ function formatMoney(value) {
 
 function bindMoneyInput(id) {
   const input = $(id);
-
   input.addEventListener("focus", () => {
     input.value = digits(input.value).replace(/[^\d]/g, "");
   });
-
   input.addEventListener("blur", () => {
     input.value = formatMoney(input.value);
   });
@@ -151,7 +150,7 @@ function toast(message) {
 }
 
 // =====================================
-// تنظیمات پیامک موبایل زرزا
+// تنظیمات پیامک زرزا
 // =====================================
 
 const SMS_KEY = "mobile-zarza-sms-v1";
@@ -162,32 +161,22 @@ const defaultSmsTemplates = {
   ready: "مشتری گرامی {customer}، تعمیر دستگاه {model} شما به پایان رسیده و آماده تحویل است. شماره فاکتور: {invoice}"
 };
 
-// خواندن متن‌های ذخیره‌شده
 function getSmsTemplates() {
   try {
-    const saved = JSON.parse(
-      localStorage.getItem(SMS_KEY) || "{}"
-    );
-
-    return {
-      ...defaultSmsTemplates,
-      ...saved
-    };
+    const saved = JSON.parse(localStorage.getItem(SMS_KEY) || "{}");
+    return { ...defaultSmsTemplates, ...saved };
   } catch {
     return { ...defaultSmsTemplates };
   }
 }
 
-// نمایش متن‌ها در تنظیمات
 function loadSmsSettings() {
   const templates = getSmsTemplates();
-
   $("smsReview").value = templates.review;
   $("smsRepair").value = templates.repair;
   $("smsReady").value = templates.ready;
 }
 
-// ذخیره متن‌های جدید
 function saveSmsTemplates() {
   const templates = {
     review: $("smsReview").value.trim(),
@@ -200,71 +189,69 @@ function saveSmsTemplates() {
     return;
   }
 
-  localStorage.setItem(
-    SMS_KEY,
-    JSON.stringify(templates)
-  );
-
+  localStorage.setItem(SMS_KEY, JSON.stringify(templates));
   toast("تنظیمات پیامک ذخیره شد");
 }
 
-// دکمه ذخیره تنظیمات
 $("saveSms").addEventListener("click", saveSmsTemplates);
 
-// بازگرداندن متن‌های پیش‌فرض
 $("resetSms").addEventListener("click", () => {
-  if (!confirm("متن هر سه پیامک به حالت پیش‌فرض برگردد؟")) {
-    return;
-  }
+  if (!confirm("متن هر سه پیامک به حالت پیش‌فرض برگردد؟")) return;
 
   localStorage.removeItem(SMS_KEY);
   loadSmsSettings();
-
   toast("متن‌های پیش‌فرض بازگردانده شدند");
 });
 
-// آماده‌سازی پیامک متناسب با وضعیت تعمیر
-function prepareStatusSms(record) {
-  const templates = getSmsTemplates();
+// =====================================
+// ارسال آنلاین پیامک تغییر وضعیت
+// =====================================
 
-  const templateByStatus = {
-    "در انتظار بررسی": templates.review,
-    "در حال تعمیر": templates.repair,
-    "آماده تحویل": templates.ready
-  };
+async function prepareStatusSms(record) {
+  const allowedStatuses = [
+    "در انتظار بررسی",
+    "در حال تعمیر",
+    "آماده تحویل"
+  ];
 
-  const template = templateByStatus[record.status];
+  if (!allowedStatuses.includes(record.status)) return;
 
-  // برای وضعیت تحویل‌شده پیامک آماده نمی‌کنیم
-  if (!template) return;
+  const phone = digits(record.phone).replace(/\D/g, "");
 
-  const phone = digits(record.phone).replace(/[^\d+]/g, "");
-
-  if (!phone) {
-    alert("شماره تماس مشتری معتبر نیست.");
+  if (!/^09\d{9}$/.test(phone)) {
+    toast("شماره مشتری معتبر نیست؛ پیامک ارسال نشد");
     return;
   }
 
-  const values = {
-    customer: record.customer || "",
-    invoice: record.invoice || "",
-    model: record.model || record.device || "",
-    status: record.status || "",
-    phone: record.phone || ""
-  };
+  if (!confirm("وضعیت تعمیر تغییر کرده است. پیامک آنلاین برای مشتری ارسال شود؟")) {
+    return;
+  }
 
-  const message = template.replace(
-    /\{(customer|invoice|model|status|phone)\}/g,
-    (_, key) => values[key]
-  );
+  try {
+    const response = await fetch("https://zarzafix.ir/zarza-sms.php", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        type: "status",
+        to: phone,
+        name: record.customer || "",
+        invoice: record.invoice || "",
+        status: record.status || ""
+      })
+    });
 
-  if (
-    confirm(
-      "وضعیت تعمیر تغییر کرده است. پیامک برای مشتری آماده شود؟"
-    )
-  ) {
-    window.location.href =
-      `sms:${phone}?body=${encodeURIComponent(message)}`;
+    const data = await response.json();
+
+    if (!response.ok || data.success !== true) {
+      throw new Error(data.message || "ارسال پیامک ناموفق بود");
+    }
+
+    toast("درخواست ارسال پیامک با موفقیت ثبت شد");
+  } catch (error) {
+    console.error("Zarza SMS error:", error);
+    toast("تعمیر ذخیره شد؛ ارسال پیامک ناموفق بود");
   }
 }
 
@@ -287,11 +274,9 @@ function selectedDevice() {
   const radio = document.querySelector(
     'input[name="deviceChoice"]:checked'
   );
-
   return radio ? radio.value : "گوشی موبایل";
 }
 
-// هماهنگ‌سازی نوع دستگاه
 function syncDevice() {
   $("device").value = selectedDevice();
 }
@@ -307,7 +292,6 @@ function selectedRepairTypes() {
   ).map(input => input.value);
 }
 
-// ترکیب خدمات انتخابی و خدمات دلخواه
 function getRepairDescription() {
   const selected = selectedRepairTypes();
   const custom = $("repairTypeCustom").value.trim();
@@ -317,7 +301,6 @@ function getRepairDescription() {
   return selected.join("، ");
 }
 
-// بازگرداندن تعمیرات قبلی هنگام ویرایش
 function restoreRepairTypes(value) {
   document.querySelectorAll(".repair-option").forEach(input => {
     input.checked = false;
@@ -364,7 +347,6 @@ function resetForm() {
   });
 
   $("repairTypeCustom").value = "";
-
   $("received").value = todayJalali();
   $("deliveredDate").value = $("received").value;
 
@@ -428,8 +410,11 @@ document.querySelectorAll(".tab").forEach(button => {
   });
 });
 
+// =====================================
 // ذخیره تعمیر جدید یا ویرایش
-$("repairForm").addEventListener("submit", event => {
+// =====================================
+
+$("repairForm").addEventListener("submit", async event => {
   event.preventDefault();
 
   try {
@@ -472,25 +457,29 @@ $("repairForm").addEventListener("submit", event => {
       notes: $("notes").value.trim()
     };
 
+    const statusChanged = Boolean(old && old.status !== record.status);
+
     if (old) {
       repairs = repairs.map(item => item.id === id ? record : item);
     } else {
       repairs.push(record);
     }
 
-  save();
+    // ابتدا اطلاعات تعمیر ذخیره می‌شود
+    save();
 
-// فقط هنگام ویرایش و تغییر واقعی وضعیت، پیامک آماده می‌شود.
-if (old && old.status !== record.status) {
-  prepareStatusSms(record);
-}
+    // فرم پاک می‌شود و پیام ثبت نمایش داده می‌شود
+    resetForm();
 
-resetForm();
-
-toast(old
+    toast(old
       ? "اطلاعات ویرایش شد"
       : "تعمیر با شماره فاکتور " + record.invoice + " ثبت شد"
     );
+
+    // سپس در صورت تغییر وضعیت، پیامک آنلاین ارسال می‌شود
+    if (statusChanged) {
+      await prepareStatusSms(record);
+    }
 
   } catch (error) {
     alert(error.message || "لطفاً اطلاعات را بررسی کنید");
@@ -499,7 +488,10 @@ toast(old
 
 $("reset").addEventListener("click", resetForm);
 
+// =====================================
 // نمایش فهرست تعمیرات
+// =====================================
+
 function render() {
   $("total").textContent = faNum(repairs.length);
 
@@ -569,7 +561,10 @@ function render() {
 $("search").addEventListener("input", render);
 $("filter").addEventListener("change", render);
 
+// =====================================
 // عملیات ویرایش، حذف و فاکتور
+// =====================================
+
 $("records").addEventListener("click", event => {
   const button = event.target.closest("button[data-action]");
   if (!button) return;
@@ -623,7 +618,10 @@ $("records").addEventListener("click", event => {
   }
 });
 
+// =====================================
 // نمایش فاکتور
+// =====================================
+
 function showInvoice(record) {
   $("invoiceContent").innerHTML = `
     <div class="invoice-title">
@@ -653,12 +651,12 @@ function showInvoice(record) {
     `).join("")}
 
     <p style="text-align:center;margin-top:24px">
-  از اعتماد شما سپاسگزاریم
-</p>
+      از اعتماد شما سپاسگزاریم
+    </p>
 
-<p style="text-align:center;margin-top:12px;font-weight:bold;font-size:16px">
-  مهندس زرزا
-</p>
+    <p style="text-align:center;margin-top:12px;font-weight:bold;font-size:16px">
+      مهندس زرزا
+    </p>
   `;
 
   const actions = document.querySelector("#invoice .actions.no-print");
@@ -673,28 +671,28 @@ function showInvoice(record) {
     actions.insertBefore(smsButton, actions.firstChild);
   }
 
-  
-smsButton.onclick = () => {
-  const phone = digits(record.phone).replace(/[^\d+]/g, "");
+  // پیامک ثبت اولیه؛ همچنان از برنامه پیامک گوشی استفاده می‌کند
+  smsButton.onclick = () => {
+    const phone = digits(record.phone).replace(/[^\d+]/g, "");
 
-  if (!phone) {
-    alert("شماره تماس مشتری معتبر نیست.");
-    return;
-  }
+    if (!phone) {
+      alert("شماره تماس مشتری معتبر نیست.");
+      return;
+    }
 
-  const customerName = (record.customer || "").trim() || "مشتری گرامی";
-  const deviceName = (record.model || record.device || "دستگاه").trim();
+    const customerName = (record.customer || "").trim() || "مشتری گرامی";
+    const deviceName = (record.model || record.device || "دستگاه").trim();
 
-  const message =
-    `مشتری گرامی آقا/خانم ${customerName}، ${deviceName} شما در تعمیرات تخصصی زرزا ثبت شد.
+    const message =
+      `مشتری گرامی آقا/خانم ${customerName}، ${deviceName} شما در تعمیرات تخصصی زرزا ثبت شد.
 کد پیگیری: ${record.invoice}
 لطفاً این کد را برای پیگیری نزد خود نگه دارید.
 با تشکر از اعتماد شما
 تعمیرات تخصصی زرزا`;
 
-  window.location.href =
-    `sms:${phone}?body=${encodeURIComponent(message)}`;
-};
+    window.location.href =
+      `sms:${phone}?body=${encodeURIComponent(message)}`;
+  };
 
   $("invoice").showModal();
 }
@@ -703,8 +701,10 @@ $("closeInvoice").addEventListener("click", () => {
   $("invoice").close();
 });
 
-
+// =====================================
 // پشتیبان‌گیری
+// =====================================
+
 $("export").addEventListener("click", async () => {
   try {
     const backupData = {
@@ -738,8 +738,10 @@ $("export").addEventListener("click", async () => {
   }
 });
 
-
+// =====================================
 // بازیابی پشتیبان
+// =====================================
+
 $("importFile").addEventListener("change", async event => {
   const file = event.target.files[0];
   if (!file) return;
@@ -769,7 +771,10 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./sw.js").catch(() => {});
 }
 
+// =====================================
 // شروع برنامه
+// =====================================
+
 loadSmsSettings();
 $("received").value = todayJalali();
 $("deliveredDate").value = $("received").value;

@@ -204,6 +204,45 @@ $("resetSms").addEventListener("click", () => {
 });
 
 // =====================================
+// ارسال آنلاین پیامک ثبت پذیرش
+// =====================================
+
+async function prepareRegistrationSms(record) {
+  const phone = digits(record.phone).replace(/\D/g, "");
+
+  if (!/^09\d{9}$/.test(phone)) {
+    toast("فاکتور ذخیره شد؛ شماره مشتری معتبر نیست و پیامک ارسال نشد");
+    return;
+  }
+
+  try {
+    const response = await fetch("https://zarzafix.ir/zarza-sms.php", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        type: "register",
+        to: phone,
+        name: record.customer || "",
+        invoice: record.invoice || ""
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || data.success !== true) {
+      throw new Error(data.message || "ارسال پیامک ثبت پذیرش ناموفق بود");
+    }
+
+    toast("فاکتور ثبت شد و درخواست پیامک پذیرش ارسال شد");
+  } catch (error) {
+    console.error("Zarza registration SMS error:", error);
+    toast("فاکتور ذخیره شد؛ ارسال پیامک پذیرش ناموفق بود");
+  }
+}
+
+// =====================================
 // ارسال آنلاین پیامک تغییر وضعیت
 // =====================================
 
@@ -476,8 +515,11 @@ $("repairForm").addEventListener("submit", async event => {
       : "تعمیر با شماره فاکتور " + record.invoice + " ثبت شد"
     );
 
-    // سپس در صورت تغییر وضعیت، پیامک آنلاین ارسال می‌شود
-    if (statusChanged) {
+    // فاکتور جدید: پیامک ثبت پذیرش
+    // فاکتور ویرایش‌شده: فقط در صورت تغییر وضعیت پیامک ارسال می‌شود
+    if (!old) {
+      await prepareRegistrationSms(record);
+    } else if (statusChanged) {
       await prepareStatusSms(record);
     }
 
@@ -659,40 +701,8 @@ function showInvoice(record) {
     </p>
   `;
 
-  const actions = document.querySelector("#invoice .actions.no-print");
-  let smsButton = document.getElementById("sendCustomerSms");
-
-  if (!smsButton) {
-    smsButton = document.createElement("button");
-    smsButton.id = "sendCustomerSms";
-    smsButton.type = "button";
-    smsButton.className = "primary";
-    smsButton.textContent = "ارسال پیامک به مشتری";
-    actions.insertBefore(smsButton, actions.firstChild);
-  }
-
-  // پیامک ثبت اولیه؛ همچنان از برنامه پیامک گوشی استفاده می‌کند
-  smsButton.onclick = () => {
-    const phone = digits(record.phone).replace(/[^\d+]/g, "");
-
-    if (!phone) {
-      alert("شماره تماس مشتری معتبر نیست.");
-      return;
-    }
-
-    const customerName = (record.customer || "").trim() || "مشتری گرامی";
-    const deviceName = (record.model || record.device || "دستگاه").trim();
-
-    const message =
-      `مشتری گرامی آقا/خانم ${customerName}، ${deviceName} شما در تعمیرات تخصصی زرزا ثبت شد.
-کد پیگیری: ${record.invoice}
-لطفاً این کد را برای پیگیری نزد خود نگه دارید.
-با تشکر از اعتماد شما
-تعمیرات تخصصی زرزا`;
-
-    window.location.href =
-      `sms:${phone}?body=${encodeURIComponent(message)}`;
-  };
+  // دکمه پیامک قدیمی حذف شده است.
+  // پیامک ثبت پذیرش هنگام ذخیره فاکتور به‌صورت آنلاین ارسال می‌شود.
 
   $("invoice").showModal();
 }
